@@ -30,10 +30,12 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final lostStream =
-        FirebaseFirestore.instance.collection('lost_items').snapshots();
-    final foundStream =
-        FirebaseFirestore.instance.collection('found_items').snapshots();
+    final lostStream = FirebaseFirestore.instance
+        .collection('lost_items')
+        .snapshots();
+    final foundStream = FirebaseFirestore.instance
+        .collection('found_items')
+        .snapshots();
 
     return Scaffold(
       backgroundColor: Colors.grey.shade100,
@@ -67,7 +69,9 @@ class _CategoryScreenState extends State<CategoryScreen> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (foundSnap.hasError) {
-                return const Center(child: Text('Gagal memuat data found_items'));
+                return const Center(
+                  child: Text('Gagal memuat data found_items'),
+                );
               }
 
               // =============================
@@ -77,11 +81,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
               // =============================
               final lostItems = (lostSnap.data?.docs ?? []).map((doc) {
                 final data = doc.data() as Map<String, dynamic>;
-                return {
-                  ...data,
-                  'type': 'lost',
-                  'doc_id': doc.id,
-                };
+                return {...data, 'type': 'lost', 'doc_id': doc.id};
               }).toList();
 
               final foundItems = (foundSnap.data?.docs ?? []).map((doc) {
@@ -109,20 +109,28 @@ class _CategoryScreenState extends State<CategoryScreen> {
               final filtered = selectedCategory == 'Semua'
                   ? allItems
                   : allItems
-                      .where((e) =>
-                          (e['category'] ?? '').toString().toLowerCase() ==
-                          selectedCategory.toLowerCase())
-                      .toList();
+                        .where(
+                          (e) =>
+                              (e['category'] ?? '').toString().toLowerCase() ==
+                              selectedCategory.toLowerCase(),
+                        )
+                        .toList();
 
               // ✅ Statistik (hitung yang status active saja untuk found/lost)
               final total = allItems.length;
               final totalFound = allItems
-                  .where((e) =>
-                      e['type'] == 'found' && _isActive(e['status']?.toString()))
+                  .where(
+                    (e) =>
+                        e['type'] == 'found' &&
+                        _isActive(e['status']?.toString()),
+                  )
                   .length;
               final totalLost = allItems
-                  .where((e) =>
-                      e['type'] == 'lost' && _isActive(e['status']?.toString()))
+                  .where(
+                    (e) =>
+                        e['type'] == 'lost' &&
+                        _isActive(e['status']?.toString()),
+                  )
                   .length;
 
               return SingleChildScrollView(
@@ -164,24 +172,28 @@ class _CategoryScreenState extends State<CategoryScreen> {
                       itemCount: filtered.length,
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 0.74,
-                      ),
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: 0.74,
+                          ),
                       itemBuilder: (_, i) {
                         final data = filtered[i];
+                        final isLost = data['type'] == 'lost';
+
                         return _ReportCard(
                           data: data,
                           onTap: () {
-                            final isLost = data['type'] == 'lost';
                             showDialog(
                               context: context,
                               builder: (_) => ReportDetailDialog(
                                 data: data,
-                                type:
-                                    isLost ? ReportType.lost : ReportType.found,
                                 reportId: (data['doc_id'] ?? '').toString(),
+
+                                // ✅ FIX: wajib kirim type
+                                type: isLost
+                                    ? ReportType.lost
+                                    : ReportType.found,
                               ),
                             );
                           },
@@ -223,11 +235,7 @@ class _StatsCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
         boxShadow: const [
-          BoxShadow(
-            color: Colors.black12,
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
+          BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3)),
         ],
       ),
       child: Row(
@@ -332,12 +340,7 @@ class _ReportCard extends StatelessWidget {
   final Map<String, dynamic> data;
   final VoidCallback onTap;
 
-  const _ReportCard({
-    required this.data,
-    required this.onTap,
-  });
-
-  bool _isActive(String? status) => (status ?? 'active') == 'active';
+  const _ReportCard({required this.data, required this.onTap});
 
   /// ✅ ambil image_url dengan validasi ketat (hindari "null", "", dll)
   /// NOTE: ini tetap dipakai untuk LOST, karena FOUND sudah dipaksa null dari merge
@@ -353,6 +356,8 @@ class _ReportCard extends StatelessWidget {
     return url;
   }
 
+  bool _isActive(String? status) => (status ?? 'active') == 'active';
+
   @override
   Widget build(BuildContext context) {
     final bool isLost = (data['type'] ?? 'lost') == 'lost';
@@ -362,21 +367,24 @@ class _ReportCard extends StatelessWidget {
     final String location = (data['location'] ?? '-').toString();
     final String status = (data['status'] ?? 'active').toString();
 
-    final Timestamp? createdAt =
-        data['created_at'] is Timestamp ? data['created_at'] as Timestamp : null;
+    final Timestamp? createdAt = data['created_at'] is Timestamp
+        ? data['created_at'] as Timestamp
+        : null;
 
     final String timeText = createdAt != null ? timeAgo(createdAt) : '-';
     final bool active = _isActive(status);
 
-    final String statusText =
-        active ? (isLost ? 'Di cari' : 'Ditemukan') : 'Selesai';
+    final String statusText = active
+        ? (isLost ? 'Di cari' : 'Ditemukan')
+        : 'Selesai';
 
     final Color statusBg = active
         ? (isLost ? const Color(0xFFFFD6D6) : const Color(0xFFD8F5E0))
         : const Color(0xFFD6ECFF);
 
-    final Color statusTextColor =
-        active ? (isLost ? Colors.red : Colors.green) : Warna.blue;
+    final Color statusTextColor = active
+        ? (isLost ? Colors.red : Colors.green)
+        : Warna.blue;
 
     // ✅ LOST: pakai imageUrl kalau valid
     // ✅ FOUND: imageUrl sudah null (dipaksa dari merge) → pasti icon
@@ -399,8 +407,9 @@ class _ReportCard extends StatelessWidget {
         child: Column(
           children: [
             ClipRRect(
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(18)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(18),
+              ),
               child: SizedBox(
                 height: 112,
                 width: double.infinity,
@@ -430,14 +439,20 @@ class _ReportCard extends StatelessWidget {
                       isLost ? 'Hilang : $timeText' : 'Ditemukan : $timeText',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: Colors.black54),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'Lokasi terakhir : $location',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: Colors.black45),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black45,
+                      ),
                     ),
                     const Spacer(),
                     Container(

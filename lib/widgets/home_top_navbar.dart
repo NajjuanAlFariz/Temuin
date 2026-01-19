@@ -28,19 +28,20 @@ class HomeTopNavbar extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
+            /// LOGO
             Image.asset(
               'assets/image/icon/Temuin.png',
               height: 32,
               fit: BoxFit.contain,
             ),
 
+            /// RIGHT ICONS
             Row(
               children: [
                 _NotificationIcon(
                   userId: user?.uid,
                   onTap: () => context.go('/notification'),
                 ),
-
                 const SizedBox(width: 12),
 
                 /// ✅ CHAT WITH BADGE
@@ -54,6 +55,9 @@ class HomeTopNavbar extends StatelessWidget {
   }
 }
 
+/// ============================================================
+/// 🔔 NOTIFICATION ICON WITH BADGE
+/// ============================================================
 class _NotificationIcon extends StatelessWidget {
   final String? userId;
   final VoidCallback onTap;
@@ -87,12 +91,31 @@ class _NotificationIcon extends StatelessWidget {
   }
 }
 
-/// ✅ CHAT BADGE: jumlah total unread_for[userId] dari semua chat
+/// ============================================================
+/// 💬 CHAT ICON WITH BADGE
+/// totalUnread = SUM unread_for[userId] dari semua chat
+/// ============================================================
 class _ChatIcon extends StatelessWidget {
   final String? userId;
   final VoidCallback onTap;
 
   const _ChatIcon({required this.userId, required this.onTap});
+
+  int _getUnreadForUser(Map<String, dynamic> chatData, String uid) {
+    final unreadRaw = chatData['unread_for'];
+    if (unreadRaw is Map) {
+      final unread = Map<String, dynamic>.from(unreadRaw);
+      final v = unread[uid];
+
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      if (v is String) {
+        final parsed = int.tryParse(v);
+        return parsed ?? 0;
+      }
+    }
+    return 0;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -107,19 +130,21 @@ class _ChatIcon extends StatelessWidget {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: query.snapshots(),
       builder: (_, snapshot) {
+        // kalau error/ga ada data, tetap tampil icon tanpa badge
+        if (snapshot.hasError) {
+          return _BadgeIcon(
+            asset: 'assets/image/icon/chat.png',
+            count: 0,
+            onTap: onTap,
+          );
+        }
+
         int totalUnread = 0;
 
-        if (snapshot.hasData) {
-          for (final d in snapshot.data!.docs) {
-            final data = d.data();
-            final unreadRaw = data['unread_for'];
-            if (unreadRaw is Map) {
-              final unread = Map<String, dynamic>.from(unreadRaw);
-              final v = unread[userId];
-              if (v is int) totalUnread += v;
-              if (v is num) totalUnread += v.toInt();
-            }
-          }
+        final docs = snapshot.data?.docs ?? [];
+        for (final d in docs) {
+          final data = d.data();
+          totalUnread += _getUnreadForUser(data, userId!);
         }
 
         return _BadgeIcon(
@@ -132,6 +157,9 @@ class _ChatIcon extends StatelessWidget {
   }
 }
 
+/// ============================================================
+/// BADGE ICON WIDGET
+/// ============================================================
 class _BadgeIcon extends StatelessWidget {
   final String asset;
   final int count;
@@ -184,6 +212,9 @@ class _BadgeIcon extends StatelessWidget {
   }
 }
 
+/// ============================================================
+/// NORMAL ICON BUTTON
+/// ============================================================
 class _IconButton extends StatelessWidget {
   final String asset;
   final VoidCallback onTap;

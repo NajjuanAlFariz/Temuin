@@ -31,9 +31,16 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
     return '';
   }
 
-  String _getPartnerNameFromChatDoc({
+  String _getPartnerUid({
     required Map<String, dynamic> data,
     required String myUid,
+  }) {
+    final participants = List<String>.from(data['participants'] ?? []);
+    return participants.firstWhere((id) => id != myUid, orElse: () => '');
+  }
+
+  String _getPartnerName({
+    required Map<String, dynamic> data,
     required String partnerUid,
   }) {
     final namesRaw = data['participant_names'];
@@ -44,31 +51,32 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
         return v.toString().trim();
       }
     }
-
-    final fallback = (data['chat_partner_name'] ?? '').toString().trim();
-    if (fallback.isNotEmpty) return fallback;
-
     return 'User';
   }
 
-  int _getMyUnreadCount({
-    required Map<String, dynamic> data,
-    required String myUid,
-  }) {
+  int _getUnreadFor({required Map<String, dynamic> data, required String uid}) {
     final unreadRaw = data['unread_for'];
     if (unreadRaw is Map) {
       final unread = Map<String, dynamic>.from(unreadRaw);
-      final v = unread[myUid];
+      final v = unread[uid];
       if (v is int) return v;
       if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v) ?? 0;
     }
     return 0;
+  }
+
+  bool _isLastFromMe({
+    required Map<String, dynamic> data,
+    required String myUid,
+  }) {
+    final lastSender = (data['last_sender_id'] ?? '').toString().trim();
+    return lastSender == myUid;
   }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-
     if (user == null) {
       return const Scaffold(body: Center(child: Text('User belum login')));
     }
@@ -87,8 +95,9 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
       ),
       body: Column(
         children: [
+          /// SEARCH
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
             child: Container(
               height: 44,
               decoration: BoxDecoration(
@@ -96,14 +105,20 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: Colors.grey.shade300),
               ),
+              alignment: Alignment.center,
               child: TextField(
                 controller: _searchController,
-                onChanged: (v) =>
-                    setState(() => _keyword = v.trim().toLowerCase()),
+                onChanged: (v) {
+                  setState(() {
+                    _keyword = v.trim().toLowerCase();
+                  });
+                },
+                textAlignVertical: TextAlignVertical.center,
                 decoration: InputDecoration(
                   hintText: 'Search',
                   border: InputBorder.none,
                   isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   prefixIcon: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Image.asset(
@@ -117,6 +132,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
             ),
           ),
 
+          /// CHAT LIST
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: FirebaseFirestore.instance
@@ -128,11 +144,8 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
                 }
-
                 if (snapshot.hasError) {
-                  return const Center(
-                    child: Text('Gagal memuat chat, cek koneksi internet'),
-                  );
+                  return const Center(child: Text('Gagal memuat chat'));
                 }
 
                 final docs = snapshot.data?.docs ?? [];
@@ -145,18 +158,14 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                 for (final d in docs) {
                   final data = d.data();
 
-                  final participants = List<String>.from(
-                    data['participants'] ?? [],
-                  );
-
-                  final partnerUid = participants.firstWhere(
-                    (id) => id != user.uid,
-                    orElse: () => '',
-                  );
-
-                  final partnerName = _getPartnerNameFromChatDoc(
+                  final partnerUid = _getPartnerUid(
                     data: data,
                     myUid: user.uid,
+                  );
+                  if (partnerUid.isEmpty) continue;
+
+                  final partnerName = _getPartnerName(
+                    data: data,
                     partnerUid: partnerUid,
                   );
 
@@ -164,25 +173,30 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                   final time = _formatTime(data['updated_at']);
 
                   final combined =
-                      '${partnerName.toLowerCase()} '
-                      '${lastMessage.toLowerCase()}';
+                      '${partnerName.toLowerCase()} ${lastMessage.toLowerCase()}';
 
                   if (_keyword.isNotEmpty && !combined.contains(_keyword)) {
                     continue;
                   }
 
-                  final myUnread = _getMyUnreadCount(
+                  final unreadMe = _getUnreadFor(data: data, uid: user.uid);
+                  final unreadPartner = _getUnreadFor(
                     data: data,
-                    myUid: user.uid,
+                    uid: partnerUid,
                   );
+
+                  final lastFromMe = _isLastFromMe(data: data, myUid: user.uid);
 
                   items.add(
                     _ChatItem(
                       chatId: d.id,
+                      partnerUid: partnerUid,
                       partnerName: partnerName,
                       lastMessage: lastMessage,
                       time: time,
-                      unread: myUnread,
+                      unreadMe: unreadMe,
+                      unreadPartner: unreadPartner,
+                      lastFromMe: lastFromMe,
                     ),
                   );
                 }
@@ -200,14 +214,18 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                       name: c.partnerName,
                       lastMessage: c.lastMessage,
                       time: c.time,
-                      unread: c.unread,
-                      isRead: c.unread == 0,
+                      unread: c.unreadMe, // ✅ badge = unread saya
+                      showReadIcon:
+                          c.lastFromMe &&
+                          c.unreadPartner ==
+                              0, // ✅ read icon cek unread partner
                       onTap: () {
                         context.go(
                           '/chat/detail',
                           extra: {
                             'chatId': c.chatId,
                             'partnerName': c.partnerName,
+                            'partnerUid': c.partnerUid,
                           },
                         );
                       },
@@ -225,17 +243,23 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
 
 class _ChatItem {
   final String chatId;
+  final String partnerUid;
   final String partnerName;
   final String lastMessage;
   final String time;
-  final int unread;
+  final int unreadMe;
+  final int unreadPartner;
+  final bool lastFromMe;
 
   _ChatItem({
     required this.chatId,
+    required this.partnerUid,
     required this.partnerName,
     required this.lastMessage,
     required this.time,
-    required this.unread,
+    required this.unreadMe,
+    required this.unreadPartner,
+    required this.lastFromMe,
   });
 }
 
@@ -244,7 +268,7 @@ class ChatTile extends StatelessWidget {
   final String lastMessage;
   final String time;
   final int unread;
-  final bool isRead;
+  final bool showReadIcon;
   final VoidCallback onTap;
 
   const ChatTile({
@@ -253,7 +277,7 @@ class ChatTile extends StatelessWidget {
     required this.lastMessage,
     required this.time,
     required this.unread,
-    required this.isRead,
+    required this.showReadIcon,
     required this.onTap,
   });
 
@@ -317,28 +341,33 @@ class ChatTile extends StatelessWidget {
                   time,
                   style: const TextStyle(fontSize: 10, color: Colors.grey),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 if (unread > 0)
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: Warna.blue,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(7),
                     ),
                     child: Text(
-                      unread.toString(),
+                      unread > 99 ? '99+' : unread.toString(),
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   )
-                else if (isRead)
-                  Image.asset('assets/image/icon/read.png', width: 18),
+                else if (showReadIcon)
+                  Image.asset(
+                    'assets/image/icon/read.png',
+                    width: 20,
+                    height: 20,
+                  )
+                else
+                  const SizedBox(width: 22, height: 22),
               ],
             ),
           ],

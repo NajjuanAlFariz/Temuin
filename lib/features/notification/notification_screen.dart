@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../theme/app_colors.dart';
+import '../../services/firestore_service.dart';
 
 enum NotificationTab { all, unread, history }
 
@@ -36,8 +37,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
       body: Column(
         children: [
           const SizedBox(height: 12),
-
-          /// ================= TAB =================
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -50,9 +49,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
               ],
             ),
           ),
-
           const SizedBox(height: 12),
-
           Expanded(
             child: _NotificationList(activeTab: _activeTab, userId: _user?.uid),
           ),
@@ -153,6 +150,7 @@ class _NotificationList extends StatelessWidget {
 
 /// ============================================================
 /// NOTIFICATION CARD
+/// - Tambah: nama barang + gambar dari report_context
 /// ============================================================
 class _NotificationCard extends StatefulWidget {
   final String docId;
@@ -167,6 +165,23 @@ class _NotificationCard extends StatefulWidget {
 class _NotificationCardState extends State<_NotificationCard> {
   bool _isLoading = false;
 
+  Map<String, dynamic> _getReportContext(Map<String, dynamic> data) {
+    final raw = data['report_context'];
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    return <String, dynamic>{};
+  }
+
+  String _ctxString(Map<String, dynamic> ctx, String key, String fallback) {
+    final v = ctx[key];
+    final s = v?.toString().trim() ?? '';
+    return s.isEmpty ? fallback : s;
+  }
+
+  String _ctxImageUrl(Map<String, dynamic> ctx) {
+    final v = ctx['image_url'] ?? ctx['imageUrl'] ?? ctx['image'];
+    return (v?.toString().trim() ?? '');
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
@@ -175,9 +190,18 @@ class _NotificationCardState extends State<_NotificationCard> {
     final isPending = status == 'pending';
 
     final requesterName = (data['requester_name'] ?? 'User').toString();
-    final description = data['description'] != null
-        ? data['description'].toString()
-        : '-';
+    final description = (data['description'] ?? '-').toString();
+
+    // ✅ ambil info barang dari report_context
+    final ctx = _getReportContext(data);
+    final itemTitle = _ctxString(
+      ctx,
+      'title',
+      (data['report_id'] ?? '-').toString(),
+    );
+    final itemCategory = _ctxString(ctx, 'category', '-');
+    final itemLocation = _ctxString(ctx, 'location', '-');
+    final imageUrl = _ctxImageUrl(ctx);
 
     return AbsorbPointer(
       absorbing: _isLoading,
@@ -197,52 +221,86 @@ class _NotificationCardState extends State<_NotificationCard> {
         ),
         child: Column(
           children: [
+            // ================= HEADER: FOTO + NAMA BARANG =================
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: Colors.transparent,
-                  child: Image.asset('assets/image/profile_default.png'),
-                ),
+                _ItemThumbnail(imageUrl: imageUrl),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // nama barang
                       Text(
-                        requesterName,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                        itemTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
                       ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Deskripsi Barang:',
+                      const SizedBox(height: 4),
+
+                      // kategori + lokasi (opsional tapi membantu)
+                      Text(
+                        '$itemCategory • $itemLocation',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade700,
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade300),
-                        ),
-                        child: Text(
-                          description,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.black87,
-                          ),
+
+                      const SizedBox(height: 10),
+
+                      // siapa yang mengajukan
+                      Text(
+                        requesterName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
                         ),
                       ),
                     ],
                   ),
                 ),
               ],
+            ),
+
+            const SizedBox(height: 12),
+
+            // ================= DESKRIPSI =================
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Deskripsi Barang:',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Text(
+                      description,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
 
             if (_isLoading) ...[
@@ -315,40 +373,11 @@ class _NotificationCardState extends State<_NotificationCard> {
     );
   }
 
-  // ============================================================
-  // BUILD CHAT CONTEXT dari report doc (lost_items / found_items)
-  // ============================================================
-  Future<Map<String, dynamic>?> _buildChatContextFromVerification({
-    required FirebaseFirestore db,
-    required Map<String, dynamic> verification,
-  }) async {
-    final reportId = (verification['report_id'] ?? '').toString().trim();
-    final reportType = (verification['report_type'] ?? '')
-        .toString()
-        .trim(); // lost|found
-
-    if (reportId.isEmpty || reportType.isEmpty) return null;
-
-    final collection = reportType == 'lost' ? 'lost_items' : 'found_items';
-    final snap = await db.collection(collection).doc(reportId).get();
-    if (!snap.exists) return null;
-
-    final r = (snap.data() as Map<String, dynamic>);
-
-    return {
-      'report_id': reportId,
-      'report_type': reportType,
-      'title': (r['name'] ?? '-').toString(),
-      'category': (r['category'] ?? '-').toString(),
-      'location': (r['location'] ?? '').toString(),
-      // header chat kamu tidak wajib image, tapi aman kita simpan jika ada
-      'image_url': r['image_url']?.toString(),
-    };
-  }
-
-  // ============================================================
-  // ACCEPT / REJECT + CREATE CHAT + SIMPAN CONTEXT + NAVIGATE
-  // ============================================================
+  /// ============================================================
+  /// ACCEPT / REJECT
+  /// - Update status + create chat (kalau accepted) DI SERVICE
+  /// - Setelah accepted -> langsung navigate ke chat detail
+  /// ============================================================
   Future<void> _handleDecision({required bool accepted}) async {
     if (_isLoading) return;
 
@@ -358,89 +387,35 @@ class _NotificationCardState extends State<_NotificationCard> {
       return;
     }
 
-    // ✅ simpan router sebelum async
     final router = GoRouter.of(context);
 
     final data = widget.data;
-
     final requesterId = (data['requester_user_id'] ?? '').toString().trim();
+    final requesterName = (data['requester_name'] ?? 'User').toString();
+
     if (requesterId.isEmpty) {
       _showSnack('requester_user_id tidak ditemukan');
       return;
     }
 
-    final requesterName = (data['requester_name'] ?? 'User').toString();
-
     setState(() => _isLoading = true);
 
     try {
-      final firestore = FirebaseFirestore.instance;
-
-      // 1) Update status + read
-      await firestore
-          .collection('ownership_verifications')
-          .doc(widget.docId)
-          .update({
-            'status': accepted ? 'accepted' : 'rejected',
-            'read': true,
-            'updated_at': FieldValue.serverTimestamp(),
-          });
+      await FirestoreService.instance.respondOwnershipVerification(
+        verificationId: widget.docId,
+        accepted: accepted,
+      );
 
       if (!accepted) {
         _showSnack('Verifikasi ditolak');
         return;
       }
 
-      // 2) chatId deterministik
+      // chatId deterministik (harus sama dengan service)
       final myUid = currentUser.uid;
       final ids = [myUid, requesterId]..sort();
       final chatId = '${ids[0]}_${ids[1]}';
 
-      final myName =
-          currentUser.displayName ??
-          currentUser.email?.split('@').first ??
-          'User';
-
-      final chatRef = firestore.collection('chats').doc(chatId);
-
-      // 3) Create chat (merge)
-      await chatRef.set({
-        'participants': [myUid, requesterId],
-        'participant_names': {myUid: myName, requesterId: requesterName},
-        'last_message': 'Chat dimulai',
-        'updated_at': FieldValue.serverTimestamp(),
-        'created_at': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      // ✅ 4) SIMPAN CONTEXT PRODUK KE CHAT (INI FIX HEADER!)
-      final ctx = await _buildChatContextFromVerification(
-        db: firestore,
-        verification: data,
-      );
-
-      if (ctx != null) {
-        await chatRef.set({
-          'context': ctx,
-          'updated_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
-
-      // 5) Add first message if empty
-      final lastMsg = await chatRef
-          .collection('messages')
-          .orderBy('created_at', descending: true)
-          .limit(1)
-          .get();
-
-      if (lastMsg.docs.isEmpty) {
-        await chatRef.collection('messages').add({
-          'sender_id': myUid,
-          'text': 'Chat dimulai',
-          'created_at': FieldValue.serverTimestamp(),
-        });
-      }
-
-      // 6) Navigate
       router.go(
         '/chat/detail',
         extra: {'chatId': chatId, 'partnerName': requesterName},
@@ -458,5 +433,57 @@ class _NotificationCardState extends State<_NotificationCard> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+/// ============================================================
+/// THUMBNAIL WIDGET (image_url dari report_context)
+/// ============================================================
+class _ItemThumbnail extends StatelessWidget {
+  final String imageUrl;
+
+  const _ItemThumbnail({required this.imageUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final borderRadius = BorderRadius.circular(12);
+
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: Container(
+        width: 54,
+        height: 54,
+        color: Colors.grey.shade200,
+        child: (imageUrl.trim().isEmpty)
+            ? Center(
+                child: Icon(Icons.image, color: Colors.grey.shade500, size: 22),
+              )
+            : Image.network(
+                imageUrl,
+                width: 54,
+                height: 54,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) {
+                  return Center(
+                    child: Icon(
+                      Icons.broken_image,
+                      color: Colors.grey.shade500,
+                      size: 22,
+                    ),
+                  );
+                },
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+                  return const Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  );
+                },
+              ),
+      ),
+    );
   }
 }

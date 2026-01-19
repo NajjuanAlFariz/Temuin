@@ -121,21 +121,6 @@ class ReportDetailBottomSheet extends StatelessWidget {
         'created_at': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      // optional: bikin message awal kalau kosong
-      final msgSnap = await chatRef.collection('messages').limit(1).get();
-      if (msgSnap.docs.isEmpty) {
-        await chatRef.collection('messages').add({
-          'text': 'Chat dimulai',
-          'sender_id': currentUser.uid,
-          'created_at': FieldValue.serverTimestamp(),
-        });
-
-        await chatRef.set({
-          'last_message': 'Chat dimulai',
-          'updated_at': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
-
       // navigate
       router.go(
         '/chat/detail',

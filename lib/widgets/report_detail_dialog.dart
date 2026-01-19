@@ -30,6 +30,7 @@ class ReportDetailDialog extends StatelessWidget {
       'title': (data['name'] ?? '-').toString(),
       'category': (data['category'] ?? '-').toString(),
       'location': (data['location'] ?? '').toString(),
+      'image_url': (data['image_url'] ?? data['imageUrl'])?.toString(),
     };
   }
 
@@ -65,8 +66,9 @@ class ReportDetailDialog extends StatelessWidget {
   }
 
   void _showSnack(BuildContext context, String msg) {
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(msg)));
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(msg)));
   }
 
   // ============================================================
@@ -98,26 +100,81 @@ class ReportDetailDialog extends StatelessWidget {
 
     final chatRef = db.collection('chats').doc(chatId);
 
-    await chatRef.set(
-      {
-        'participants': [currentUser.uid, ownerId],
-        'participant_names': {
-          currentUser.uid: myName,
-          ownerId: ownerName,
-        },
-        'context': _buildChatContext(),
-        'updated_at': FieldValue.serverTimestamp(),
-        'created_at': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await chatRef.set({
+      'participants': [currentUser.uid, ownerId],
+      'participant_names': {currentUser.uid: myName, ownerId: ownerName},
+      'context': _buildChatContext(),
+      'updated_at': FieldValue.serverTimestamp(),
+      'created_at': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
 
     router.go(
       '/chat/detail',
-      extra: {
-        'chatId': chatId,
-        'partnerName': ownerName,
-      },
+      extra: {'chatId': chatId, 'partnerName': ownerName},
+    );
+  }
+
+  // ============================================================
+  // IMAGE URL HELPER (khusus lost)
+  // ============================================================
+  String _getImageUrl() {
+    // kamu pakai image_url di createLostReport
+    final v = data['image_url'] ?? data['imageUrl'] ?? data['image'];
+    final url = v?.toString().trim() ?? '';
+    return url;
+  }
+
+  Widget _buildMediaBox(String category) {
+    // FOUND -> icon mapper (tetap seperti sekarang)
+    if (type == ReportType.found) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          height: 180,
+          width: double.infinity,
+          color: Warna.blue,
+          alignment: Alignment.center,
+          child: CategoryIconMapper.buildIcon(category, size: 72),
+        ),
+      );
+    }
+
+    // LOST -> tampilkan gambar upload, fallback ke icon mapper
+    final imageUrl = _getImageUrl();
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: 180,
+        width: double.infinity,
+        color: Colors.grey.shade200,
+        alignment: Alignment.center,
+        child: (imageUrl.isNotEmpty)
+            ? Image.network(
+                imageUrl,
+                width: double.infinity,
+                height: 180,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) {
+                  // fallback kalau url error
+                  return Container(
+                    color: Warna.blue,
+                    alignment: Alignment.center,
+                    child: CategoryIconMapper.buildIcon(category, size: 72),
+                  );
+                },
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+                  return const Center(child: CircularProgressIndicator());
+                },
+              )
+            : Container(
+                // fallback kalau image_url kosong
+                color: Warna.blue,
+                alignment: Alignment.center,
+                child: CategoryIconMapper.buildIcon(category, size: 72),
+              ),
+      ),
     );
   }
 
@@ -138,9 +195,7 @@ class ReportDetailDialog extends StatelessWidget {
     final isDone = status != 'active';
 
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -150,10 +205,7 @@ class ReportDetailDialog extends StatelessWidget {
             // ================= TITLE =================
             Text(
               (data['name'] ?? '-').toString(),
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
 
             const SizedBox(height: 6),
@@ -169,20 +221,8 @@ class ReportDetailDialog extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // ================= ICON KATEGORI (SELALU) =================
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                height: 180,
-                width: double.infinity,
-                color: Warna.blue,
-                alignment: Alignment.center,
-                child: CategoryIconMapper.buildIcon(
-                  category,
-                  size: 72,
-                ),
-              ),
-            ),
+            // ================= MEDIA (FOUND=ICON, LOST=IMAGE) =================
+            _buildMediaBox(category),
 
             const SizedBox(height: 16),
 
@@ -259,7 +299,7 @@ class ReportDetailDialog extends StatelessWidget {
   }) {
     final rootContext = Navigator.of(context, rootNavigator: true).context;
 
-    // ✅ laporan selesai → tutup
+    // laporan selesai / punya sendiri → tutup
     if (isDone || isMyReport) {
       return ElevatedButton(
         style: ElevatedButton.styleFrom(
@@ -273,6 +313,7 @@ class ReportDetailDialog extends StatelessWidget {
       );
     }
 
+    // LOST -> Hubungi
     if (type == ReportType.lost) {
       return ElevatedButton(
         style: ElevatedButton.styleFrom(
@@ -283,21 +324,17 @@ class ReportDetailDialog extends StatelessWidget {
         ),
         onPressed: () async {
           Navigator.of(context).pop();
-          await _openChat(
-            rootContext: rootContext,
-            ownerId: ownerId,
-          );
+          await _openChat(rootContext: rootContext, ownerId: ownerId);
         },
         child: const Text('Hubungi'),
       );
     }
 
+    // FOUND -> Verifikasi
     return ElevatedButton(
       style: ElevatedButton.styleFrom(
         backgroundColor: Warna.blue,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       onPressed: () {
         Navigator.of(context).pop();
